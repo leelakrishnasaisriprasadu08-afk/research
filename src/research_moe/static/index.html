@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Research MoE Studio — Offline Applet</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">M</div>
+        <div>
+          <div class="brand-title">Research MoE</div>
+          <div class="brand-sub">Offline Studio</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="chat">
+          <span>Teaching Chat</span>
+        </button>
+        <button class="nav-btn" data-tab="analyze">
+          <span>MoE File Analysis</span>
+        </button>
+        <button class="nav-btn" data-tab="charts">
+          <span>Data Charts</span>
+        </button>
+        <button class="nav-btn" data-tab="character">
+          <span>Character Lab</span>
+        </button>
+        <button class="nav-btn" data-tab="imagine">
+          <span>Offline Image Studio</span>
+        </button>
+        <button class="nav-btn" data-tab="gallery">
+          <span>Outputs Gallery</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-card">
+        <div class="card-label">Local Ollama Engine</div>
+        <div id="ollama-status" class="status-pill offline">Checking...</div>
+
+        <label class="field-label" for="model-select">Active Model</label>
+        <select id="model-select" class="input-control">
+          <option value="">Default (qwen2.5:3b)</option>
+        </select>
+
+        <label class="field-label" for="mode-select">Model Mode</label>
+        <select id="mode-select" class="input-control">
+          <option value="auto">Auto (Base / Instruct)</option>
+          <option value="base">Base Model (/api/generate)</option>
+          <option value="instruct">Instruct Model (/api/chat)</option>
+        </select>
+
+        <button id="refresh-status" class="btn-secondary full-width">Refresh Status</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- TAB 0: INTERACTIVE TEACHING CHAT (PRIMARY) -->
+      <section id="tab-chat" class="tab-panel active chat-panel">
+        <header class="panel-header">
+          <div>
+            <h1>Interactive Teaching Chat</h1>
+            <p>Explanation-based teaching from first principles with an Accuracy Rating on every reply.</p>
+          </div>
+          <button id="clear-chat" class="btn-secondary">New Chat</button>
+        </header>
+
+        <div id="chat-messages" class="chat-stream glass-card">
+          <div class="chat-empty" id="chat-empty">
+            <div class="section-title">Ask anything to start learning</div>
+            <p>Connected directly to your local Ollama model. Pick a starter or type your own question below:</p>
+            <div class="chips-row">
+              <button type="button" class="chip starter-chip">Teach me how Mixture of Experts (MoE) works from first principles</button>
+              <button type="button" class="chip starter-chip">What basic technology powers modern SSD storage?</button>
+              <button type="button" class="chip starter-chip">Explain Transformer attention step by step</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chat-composer glass-card">
+          <textarea id="chat-input" class="input-control" rows="2" placeholder="Ask a question or ask for a deeper explanation... (Enter to send, Shift+Enter for new line)"></textarea>
+          <div class="actions-row" style="justify-content: space-between;">
+            <span id="chat-spinner" class="spinner hidden">Thinking with local Ollama...</span>
+            <button id="send-chat" class="btn-primary">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: MoE RESEARCH -->
+      <section id="tab-analyze" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h1>Verified Knowledge &amp; Basic Technology MoE</h1>
+            <p>Drop any PDF, CSV, Excel, JSON, DOCX, code file, or ask a question directly.</p>
+          </div>
+        </header>
+
+        <div class="glass-card">
+          <div id="analyze-dropzone" class="dropzone">
+            <input type="file" id="analyze-file" hidden />
+            <div class="dropzone-title" id="analyze-file-label">
+              Drop any file here or <span class="accent-link">browse</span>
+            </div>
+            <div class="dropzone-sub">PDF, CSV, XLSX, JSON, DOCX, MD, TXT, PY, PNG/JPG</div>
+          </div>
+
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="analyze-query">Research Goal / Question</label>
+              <textarea id="analyze-query" class="input-control" rows="3" placeholder="e.g. Extract verified foundational knowledge, underlying basic technology, and flag any hype..."></textarea>
+            </div>
+          </div>
+
+          <div class="options-row">
+            <div class="experts-box">
+              <span class="field-label">Experts (leave unchecked for Auto-Router):</span>
+              <div id="experts-chips" class="chips-row"></div>
+            </div>
+            <div class="toggles-box">
+              <label class="checkbox-label">
+                <input type="checkbox" id="opt-chart" checked />
+                Auto-Chart if tabular
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="opt-char" />
+                Also generate Character
+              </label>
+            </div>
+          </div>
+
+          <div class="actions-row">
+            <button id="run-analyze" class="btn-primary">Run MoE Analysis</button>
+            <button id="clear-analyze-file" class="btn-secondary">Clear File</button>
+            <span id="analyze-spinner" class="spinner hidden">Running local experts...</span>
+          </div>
+        </div>
+
+        <div id="analyze-results" class="results-area hidden">
+          <div class="meta-bar" id="analyze-meta"></div>
+          <div class="glass-card">
+            <div class="section-title">Synthesized Verified Knowledge &amp; Basic Tech</div>
+            <div id="synthesis-output" class="markdown-body"></div>
+          </div>
+          <div id="analyze-charts-wrap" class="glass-card hidden">
+            <div class="section-title">Generated Data Charts</div>
+            <div id="analyze-charts-grid" class="media-grid"></div>
+          </div>
+          <div class="glass-card">
+            <div class="section-title">Individual Expert Outputs</div>
+            <div id="expert-tabs" class="chips-row"></div>
+            <div id="expert-detail" class="markdown-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: DATA CHARTS -->
+      <section id="tab-charts" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h1>Instant Data Chart Generator</h1>
+            <p>Works 100% offline even without Ollama running. Upload CSV, Excel, or JSON.</p>
+          </div>
+        </header>
+
+        <div class="glass-card">
+          <div id="chart-dropzone" class="dropzone">
+            <input type="file" id="chart-file" accept=".csv,.xlsx,.xls,.json" hidden />
+            <div class="dropzone-title" id="chart-file-label">
+              Drop CSV / Excel / JSON here or <span class="accent-link">browse</span>
+            </div>
+          </div>
+          <div class="actions-row">
+            <button id="run-chart" class="btn-primary">Generate Charts</button>
+            <span id="chart-spinner" class="spinner hidden">Rendering charts...</span>
+          </div>
+        </div>
+
+        <div id="chart-results" class="media-grid"></div>
+      </section>
+
+      <!-- TAB 3: CHARACTER LAB -->
+      <section id="tab-character" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h1>Character &amp; Persona Lab</h1>
+            <p>Generate structured research personas or characters from any prompt, PDF, or CSV.</p>
+          </div>
+        </header>
+
+        <div class="glass-card">
+          <div id="char-dropzone" class="dropzone">
+            <input type="file" id="char-file" hidden />
+            <div class="dropzone-title" id="char-file-label">
+              Optional: Drop source file (PDF, CSV, TXT) or <span class="accent-link">browse</span>
+            </div>
+          </div>
+
+          <label class="field-label" for="char-prompt">Character / Persona Prompt</label>
+          <textarea id="char-prompt" class="input-control" rows="3" placeholder="e.g. A skeptical systems researcher studying distributed consensus..."></textarea>
+
+          <div class="actions-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="char-gen-image" />
+              Also generate offline portrait (requires diffusers)
+            </label>
+            <button id="run-character" class="btn-primary">Generate Character</button>
+            <span id="char-spinner" class="spinner hidden">Crafting persona...</span>
+          </div>
+        </div>
+
+        <div id="char-result" class="glass-card hidden"></div>
+      </section>
+
+      <!-- TAB 4: OFFLINE IMAGE STUDIO -->
+      <section id="tab-imagine" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h1>Offline Image Studio (No API)</h1>
+            <p>Runs locally with diffusers. Automatically unloads Ollama memory before generating.</p>
+          </div>
+        </header>
+
+        <div class="glass-card">
+          <div id="image-backend-banner" class="info-banner">Checking local diffusers backend...</div>
+
+          <label class="field-label" for="img-prompt">Image Prompt</label>
+          <textarea id="img-prompt" class="input-control" rows="3" placeholder="e.g. clean scientific schematic of a sparse mixture of experts router, dark slate background, high detail"></textarea>
+
+          <div class="inline-fields">
+            <div>
+              <label class="field-label" for="img-steps">Steps</label>
+              <input id="img-steps" type="number" class="input-control" value="4" min="1" max="50" />
+            </div>
+            <div>
+              <label class="field-label" for="img-width">Width</label>
+              <input id="img-width" type="number" class="input-control" value="512" step="64" min="256" max="1024" />
+            </div>
+            <div>
+              <label class="field-label" for="img-height">Height</label>
+              <input id="img-height" type="number" class="input-control" value="512" step="64" min="256" max="1024" />
+            </div>
+          </div>
+
+          <div class="actions-row">
+            <button id="run-imagine" class="btn-primary">Generate Offline Image</button>
+            <span id="img-spinner" class="spinner hidden">Generating locally...</span>
+          </div>
+        </div>
+
+        <div id="imagine-result" class="media-grid"></div>
+      </section>
+
+      <!-- TAB 5: GALLERY -->
+      <section id="tab-gallery" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h1>Local Outputs Gallery</h1>
+            <p>All generated charts, images, and character cards saved on your machine.</p>
+          </div>
+          <button id="refresh-gallery" class="btn-secondary">Refresh</button>
+        </header>
+        <div id="gallery-content" class="gallery-stack"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
