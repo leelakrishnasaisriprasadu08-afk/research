@@ -34,6 +34,15 @@ image = [
     "accelerate>=0.30.0",
     "safetensors>=0.4.3",
 ]
+train = [
+    "torch>=2.2.0",
+    "transformers>=4.41.0",
+    "datasets>=2.19.0",
+    "peft>=0.11.0",
+    "trl>=0.9.0",
+    "accelerate>=0.30.0",
+    "bitsandbytes>=0.43.0",
+]
 dev = [
     "pytest>=8.2.0",
 ]

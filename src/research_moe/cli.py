@@ -22,12 +22,19 @@ from research_moe.image_gen import check_image_backend, generate_local_image
 from research_moe.ingest import IngestedInput, ingest_input
 from research_moe.moe import EXPERTS, MoEResult, run_moe
 from research_moe.ollama_client import OllamaClient
+from research_moe.training_data import (
+    build_dataset_from_sources,
+    validate_dataset,
+    write_seed_dataset,
+)
 
 app = typer.Typer(
     name="rmoe",
     help="Local Agentic MoE CLI for verified knowledge, basic tech, data charts, characters & offline images.",
     no_args_is_help=False,
 )
+train_data_app = typer.Typer(help="Curate and validate accurate training datasets for QLoRA.")
+app.add_typer(train_data_app, name="train-data")
 console = Console()
 
 
@@ -429,6 +436,62 @@ def imagine(
             ollama_model=settings.model,
         )
     console.print(f"[green]Image saved:[/green] {out_path}")
+
+
+@train_data_app.command("seed")
+def train_data_seed(
+    out: Path = typer.Option(Path("training/data/seed_teaching.jsonl"), "--out", "-o", help="Output JSONL path."),
+) -> None:
+    """Generate the curated starter teaching dataset."""
+    saved = write_seed_dataset(out)
+    console.print(f"[green]Seed dataset written:[/green] {saved}")
+
+
+@train_data_app.command("build")
+def train_data_build(
+    sources: list[Path] = typer.Argument(..., help="One or more PDF/MD/TXT/CSV/DOCX files."),
+    out: Path = typer.Option(Path("training/data/custom_teaching.jsonl"), "--out", "-o", help="Output JSONL path."),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Ollama model to curate Q&A pairs."),
+) -> None:
+    """Build a JSONL teaching dataset from local research files."""
+    settings = Settings()
+    client = OllamaClient(settings.ollama_url)
+    online = client.check_health().reachable
+    active_model = _resolve_model(client, model or settings.model)
+
+    with console.status("[bold cyan]Curating training dataset...[/bold cyan]"):
+        count = build_dataset_from_sources(
+            source_paths=sources,
+            output_path=out,
+            client=client if online else None,
+            model=active_model,
+        )
+    console.print(f"[green]Dataset saved:[/green] {out} ({count} examples)")
+
+
+@train_data_app.command("validate")
+def train_data_validate(
+    jsonl_path: Path = typer.Argument(..., help="Path to JSONL dataset to validate."),
+) -> None:
+    """Validate a JSONL dataset for schema, duplicates, and Accuracy Rating tags."""
+    if not jsonl_path.exists():
+        console.print(f"[red]File not found:[/red] {jsonl_path}")
+        raise typer.Exit(code=1)
+
+    report = validate_dataset(jsonl_path)
+    table = Table(title=f"Dataset Audit: {jsonl_path.name}", box=box.ROUNDED, border_style="cyan")
+    table.add_column("Metric", style="bold")
+    table.add_column("Value")
+    table.add_row("Total Rows", str(report.total_rows))
+    table.add_row("Valid Rows", f"[green]{report.valid_rows}[/green]")
+    table.add_row("Invalid Rows", f"[red]{report.invalid_rows}[/red]" if report.invalid_rows else "0")
+    table.add_row("Duplicates", str(report.duplicate_prompts))
+    console.print(table)
+
+    if report.errors:
+        for err in report.errors[:10]:
+            console.print(f"[yellow]- {err}[/yellow]")
+        raise typer.Exit(code=1)
 
 
 @app.command()

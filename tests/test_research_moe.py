@@ -170,3 +170,27 @@ def test_teaching_chat_and_accuracy_rating(tmp_path: Path) -> None:
     assert body["mode"] == "base"
 
 
+def test_training_dataset_seed_build_and_validate(tmp_path: Path) -> None:
+    from research_moe.training_data import (
+        build_dataset_from_sources,
+        validate_dataset,
+        write_seed_dataset,
+    )
+
+    seed_path = write_seed_dataset(tmp_path / "seed.jsonl")
+    report = validate_dataset(seed_path)
+    assert report.total_rows == 3
+    assert report.valid_rows == 3
+    assert report.invalid_rows == 0
+
+    src_md = tmp_path / "notes.md"
+    src_md.write_text("# Consensus\n" + ("Raft elects a leader via randomized timeouts. " * 10), encoding="utf-8")
+    built_path = tmp_path / "built.jsonl"
+    count = build_dataset_from_sources([src_md], built_path, client=None)
+    assert count >= 1
+    built_report = validate_dataset(built_path)
+    assert built_report.valid_rows == count
+    assert built_report.invalid_rows == 0
+
+
+
