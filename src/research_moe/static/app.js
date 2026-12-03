@@ -126,6 +126,7 @@ document.getElementById("run-analyze").addEventListener("click", async () => {
     form.append("model", document.getElementById("model-select").value);
     form.append("mode", document.getElementById("mode-select").value);
     form.append("experts", Array.from(state.selectedExperts).join(","));
+    form.append("use_web_search", document.getElementById("opt-web").checked);
     form.append("generate_chart", document.getElementById("opt-chart").checked);
     form.append("generate_char", document.getElementById("opt-char").checked);
 
@@ -133,10 +134,19 @@ document.getElementById("run-analyze").addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Analysis failed");
 
+    const effPill =
+      data.search_efficiency !== null && data.search_efficiency !== undefined
+        ? `<span class="meta-pill">Search Efficiency: ${data.search_efficiency}%</span>`
+        : "";
+    const sufPill =
+      data.data_sufficiency !== null && data.data_sufficiency !== undefined
+        ? `<span class="meta-pill">Data Sufficiency: ${data.data_sufficiency}%</span>`
+        : "";
     document.getElementById("analyze-meta").innerHTML = `
       <span class="meta-pill">Source: ${esc(data.source_name)} (${esc(data.source_type)})</span>
       <span class="meta-pill">Model: ${esc(data.model)} (${esc(data.mode)})</span>
       <span class="meta-pill">Experts: ${esc(data.selected_experts.join(", "))}</span>
+      ${effPill}${sufPill}
     `;
     document.getElementById("synthesis-output").innerHTML = formatReport(data.synthesis);
 
@@ -307,12 +317,27 @@ function appendChatMessage(role, content, meta = null) {
       meta.accuracy_score !== null && meta.accuracy_score !== undefined
         ? `Accuracy: ${meta.accuracy_score}% (${meta.accuracy_label})`
         : `Accuracy: ${meta.accuracy_label || "Unrated"}`;
+    const effBadge =
+      meta.search_efficiency !== null && meta.search_efficiency !== undefined
+        ? `<span class="meta-pill">Efficiency: ${meta.search_efficiency}%</span>`
+        : "";
+    const sufBadge =
+      meta.data_sufficiency !== null && meta.data_sufficiency !== undefined
+        ? `<span class="meta-pill">Sufficiency: ${meta.data_sufficiency}%</span>`
+        : "";
+    const sourcesHtml =
+      meta.web_sources && meta.web_sources.length
+        ? `<div class="web-sources"><strong>Sources:</strong> ${meta.web_sources
+            .map((s, i) => `[${i + 1}] ${esc(s.title)}`)
+            .join(" • ")}</div>`
+        : "";
     div.innerHTML = `
       <div class="chat-msg-header">
         <span>Teacher (${esc(meta.model)} • ${esc(meta.mode)})</span>
-        <span class="accuracy-badge ${accuracyClass(meta.accuracy_label)}">${esc(scoreText)}</span>
+        <div class="actions-row">${effBadge}${sufBadge}<span class="accuracy-badge ${accuracyClass(meta.accuracy_label)}">${esc(scoreText)}</span></div>
       </div>
       <div class="markdown-body">${formatReport(content)}</div>
+      ${sourcesHtml}
     `;
   } else {
     div.innerHTML = `
@@ -346,6 +371,7 @@ async function sendChatMessage(overrideText = null) {
         messages: state.chatHistory,
         model: document.getElementById("model-select").value,
         mode: document.getElementById("mode-select").value,
+        use_web_search: document.getElementById("chat-web-search").checked,
       }),
     });
     const data = await res.json();

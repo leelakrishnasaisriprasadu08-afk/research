@@ -436,3 +436,10 @@ body {
   padding: 14px;
   gap: 10px;
 }
+
+.web-sources {
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}

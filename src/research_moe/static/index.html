@@ -84,7 +84,13 @@
         <div class="chat-composer glass-card">
           <textarea id="chat-input" class="input-control" rows="2" placeholder="Ask a question or ask for a deeper explanation... (Enter to send, Shift+Enter for new line)"></textarea>
           <div class="actions-row" style="justify-content: space-between;">
-            <span id="chat-spinner" class="spinner hidden">Thinking with local Ollama...</span>
+            <div class="actions-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="chat-web-search" />
+                Web Search + Sufficiency Check
+              </label>
+              <span id="chat-spinner" class="spinner hidden">Thinking with local Ollama...</span>
+            </div>
             <button id="send-chat" class="btn-primary">Send</button>
           </div>
         </div>
@@ -121,6 +127,10 @@
               <div id="experts-chips" class="chips-row"></div>
             </div>
             <div class="toggles-box">
+              <label class="checkbox-label">
+                <input type="checkbox" id="opt-web" />
+                Web Search + Sufficiency
+              </label>
               <label class="checkbox-label">
                 <input type="checkbox" id="opt-chart" checked />
                 Auto-Chart if tabular

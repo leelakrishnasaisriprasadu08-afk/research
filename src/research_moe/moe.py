@@ -9,6 +9,7 @@ from typing import Callable
 
 from research_moe.ingest import IngestedInput
 from research_moe.ollama_client import OllamaClient
+from research_moe.web_search import WebResult, format_web_context, search_web
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,41 @@ EXPERTS: dict[str, ExpertSpec] = {
             "Include name, role, core traits, knowledge focus, motivation, and a concise visual description."
         ),
     ),
+    "web_researcher": ExpertSpec(
+        id="web_researcher",
+        name="Web Search & Fact Retrieval Expert",
+        role="Extracts accurate, cited facts from live web search results",
+        system_prompt=(
+            "You are the Web Search & Fact Retrieval Expert. Given web search snippets and URLs, "
+            "extract ONLY accurate, verifiable facts directly supported by those sources. "
+            "Cite source numbers like [1], [2]. Flag any conflicting or weak claims."
+        ),
+    ),
+    "sufficiency_judge": ExpertSpec(
+        id="sufficiency_judge",
+        name="Search Efficiency & Sufficiency Evaluator",
+        role="Evaluates search signal quality and whether obtained data is sufficient",
+        system_prompt=(
+            "You are the Search Efficiency & Data Sufficiency Evaluator in an MoE pipeline.\n"
+            "Inspect the user goal and the retrieved data, then respond in this exact format:\n"
+            "Search Efficiency: <0-100>%\n"
+            "Data Sufficiency: <0-100>%\n"
+            "Refined Query: <better search query if Data Sufficiency < 70%, otherwise NONE>\n"
+            "Assessment: <1-2 concise sentences explaining relevance, noise, and any missing gaps>"
+        ),
+    ),
 }
+
+
+@dataclass
+class SufficiencyReport:
+    """Evaluation of web/retrieved data efficiency and sufficiency."""
+
+    efficiency_score: int | None
+    sufficiency_score: int | None
+    is_sufficient: bool
+    refined_query: str | None
+    assessment: str
 
 
 @dataclass
@@ -88,7 +123,52 @@ class MoEResult:
     selected_experts: list[str]
     expert_outputs: dict[str, str]
     synthesis: str
+    web_sources: list[WebResult] = field(default_factory=list)
+    sufficiency: SufficiencyReport | None = None
     metadata: dict[str, str] = field(default_factory=dict)
+
+
+def parse_sufficiency_report(text: str) -> SufficiencyReport:
+    """Parse Search Efficiency %, Data Sufficiency %, and optional Refined Query."""
+    eff_m = re.search(r"Search\s*Efficiency\s*:\s*(\d{1,3})\s*%", text, re.IGNORECASE)
+    suf_m = re.search(r"Data\s*Sufficiency\s*:\s*(\d{1,3})\s*%", text, re.IGNORECASE)
+    ref_m = re.search(r"Refined\s*Query\s*:\s*(.+)", text, re.IGNORECASE)
+
+    eff = max(0, min(100, int(eff_m.group(1)))) if eff_m else None
+    suf = max(0, min(100, int(suf_m.group(1)))) if suf_m else None
+    refined: str | None = None
+    if ref_m:
+        candidate = ref_m.group(1).strip().strip('"').strip("'")
+        if candidate and candidate.upper() != "NONE":
+            refined = candidate
+
+    is_sufficient = (suf is None) or (suf >= 70)
+    return SufficiencyReport(
+        efficiency_score=eff,
+        sufficiency_score=suf,
+        is_sufficient=is_sufficient,
+        refined_query=refined,
+        assessment=text.strip(),
+    )
+
+
+def evaluate_search_sufficiency(
+    query: str,
+    retrieved_context: str,
+    client: OllamaClient,
+    model: str,
+    mode: str = "auto",
+) -> SufficiencyReport:
+    """Run the sufficiency_judge expert to score search efficiency and sufficiency."""
+    spec = EXPERTS["sufficiency_judge"]
+    raw = client.chat(
+        model=model,
+        system_prompt=spec.system_prompt,
+        user_prompt=f"USER GOAL: {query}\n\nRETRIEVED DATA:\n{retrieved_context[:6000]}",
+        temperature=0.1,
+        mode=mode,
+    )
+    return parse_sufficiency_report(raw)
 
 
 def select_experts(
@@ -164,11 +244,52 @@ def run_moe(
     explicit_experts: list[str] | None = None,
     on_step: Callable[[str], None] | None = None,
     mode: str = "auto",
+    use_web_search: bool = False,
+    expert_models: dict[str, str] | None = None,
 ) -> MoEResult:
-    """Execute the sparse MoE pipeline sequentially on a single warm Ollama model."""
+    """Execute the sparse MoE pipeline sequentially, with optional web search & sufficiency check."""
     def notify(msg: str) -> None:
         if on_step:
             on_step(msg)
+
+    model_map = expert_models or {}
+    web_sources: list[WebResult] = []
+    web_context = ""
+    sufficiency: SufficiencyReport | None = None
+
+    if use_web_search:
+        notify("Searching web for accurate sources...")
+        ws_resp = search_web(query, max_results=5)
+        web_sources = list(ws_resp.results)
+        web_context = format_web_context(ws_resp)
+
+        if ws_resp.online and ws_resp.results:
+            judge_model = model_map.get("sufficiency_judge", model)
+            notify("Evaluating search efficiency & data sufficiency...")
+            sufficiency = evaluate_search_sufficiency(
+                query=query,
+                retrieved_context=web_context,
+                client=client,
+                model=judge_model,
+                mode=mode,
+            )
+            if not sufficiency.is_sufficient and sufficiency.refined_query:
+                notify(f"Refining search: {sufficiency.refined_query}...")
+                refined_resp = search_web(sufficiency.refined_query, max_results=4)
+                if refined_resp.online and refined_resp.results:
+                    seen_urls = {r.url for r in web_sources}
+                    for item in refined_resp.results:
+                        if item.url not in seen_urls:
+                            web_sources.append(item)
+                            seen_urls.add(item.url)
+                    web_context += "\n\n" + format_web_context(refined_resp)
+                    sufficiency = evaluate_search_sufficiency(
+                        query=query,
+                        retrieved_context=web_context,
+                        client=client,
+                        model=judge_model,
+                        mode=mode,
+                    )
 
     notify("Routing query to optimal experts...")
     selected = select_experts(
@@ -178,19 +299,24 @@ def run_moe(
         client=client,
         model=model,
     )
+    if use_web_search and "web_researcher" not in selected:
+        selected = ["web_researcher", *selected]
 
     context_block = (
         f"USER GOAL: {query}\n"
         f"SOURCE: {ingested.source_name} ({ingested.source_type})\n\n"
         f"--- INPUT CONTENT ---\n{ingested.summary_text}"
     )
+    if web_context:
+        context_block += f"\n\n--- WEB SEARCH CONTEXT ---\n{web_context}"
 
     expert_outputs: dict[str, str] = {}
     for expert_id in selected:
         spec = EXPERTS[expert_id]
-        notify(f"Running {spec.name}...")
+        exp_model = model_map.get(expert_id, model)
+        notify(f"Running {spec.name} ({exp_model})...")
         expert_outputs[expert_id] = client.chat(
-            model=model,
+            model=exp_model,
             system_prompt=spec.system_prompt,
             user_prompt=context_block,
             temperature=0.2,
@@ -225,5 +351,7 @@ def run_moe(
         selected_experts=selected,
         expert_outputs=expert_outputs,
         synthesis=synthesis,
+        web_sources=web_sources,
+        sufficiency=sufficiency,
         metadata={"model": model},
     )

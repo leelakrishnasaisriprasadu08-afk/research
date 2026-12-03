@@ -1,6 +1,7 @@
 # Research MoE Training Pipeline (Data Curation -> RTX 6GB QLoRA -> Ollama)
 
 ## Step 1: Curate & Validate Accurate Training Data (CPU or GPU laptop)
+
 ```powershell
 # 1a. Generate the starter seed dataset
 .\.venv\Scripts\rmoe train-data seed
@@ -13,6 +14,7 @@
 ```
 
 ## Step 2: Train with 4-bit QLoRA on Your RTX (6GB VRAM) Laptop
+
 ```powershell
 # Install training dependencies on the RTX laptop
 pip install -e ".[train]"
@@ -22,6 +24,7 @@ python training\train_qlora.py --base-model Qwen/Qwen2.5-1.5B --dataset training
 ```
 
 ## Step 3: Import Into Ollama & Use in `rmoe app`
+
 ```powershell
 # Convert merged model to GGUF (via llama.cpp convert_hf_to_gguf.py) or wrap a local model:
 ollama create research-moe-teacher -f training\Modelfile.template

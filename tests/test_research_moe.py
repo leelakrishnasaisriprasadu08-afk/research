@@ -118,7 +118,7 @@ def test_applet_server_endpoints(tmp_path: Path) -> None:
 
     r_status = api.get("/api/status")
     assert r_status.status_code == 200
-    assert len(r_status.json()["experts"]) == 5
+    assert len(r_status.json()["experts"]) == 7
 
     csv_bytes = b"group,value,score\nA,10,0.8\nB,20,0.9\nA,15,0.85\n"
     r_chart = api.post(
@@ -191,6 +191,57 @@ def test_training_dataset_seed_build_and_validate(tmp_path: Path) -> None:
     built_report = validate_dataset(built_path)
     assert built_report.valid_rows == count
     assert built_report.invalid_rows == 0
+
+
+def test_web_search_sufficiency_and_per_expert_models(monkeypatch) -> None:
+    from research_moe.moe import parse_sufficiency_report
+    from research_moe.web_search import WebResult, WebSearchResponse
+
+    rep_low = parse_sufficiency_report(
+        "Search Efficiency: 45%\nData Sufficiency: 50%\nRefined Query: sparse moe load balancing loss\nAssessment: Too broad."
+    )
+    assert rep_low.efficiency_score == 45
+    assert rep_low.sufficiency_score == 50
+    assert rep_low.is_sufficient is False
+    assert rep_low.refined_query == "sparse moe load balancing loss"
+
+    fake_ws = WebSearchResponse(
+        query="test",
+        online=True,
+        results=[
+            WebResult(
+                title="Switch Transformers Paper",
+                url="https://arxiv.org/abs/2101.03961",
+                snippet="Switch Transformer routes tokens to k=1 expert with load balancing loss.",
+            )
+        ],
+    )
+    monkeypatch.setattr("research_moe.moe.search_web", lambda *args, **kwargs: fake_ws)
+
+    fake_client = MagicMock()
+    fake_client.chat.side_effect = [
+        "Search Efficiency: 88%\nData Sufficiency: 85%\nRefined Query: NONE\nAssessment: High signal.",
+        '["first_principles"]',
+        "Web facts [1]: Switch Transformer uses k=1 routing.",
+        "Core principle: sparse routing.",
+        "## Verified Core Knowledge\n- [VERIFIED] k=1 routing [1].",
+    ]
+
+    ingested = ingest_input("How does Switch Transformer route tokens?")
+    res = run_moe(
+        query="How does Switch Transformer route tokens?",
+        ingested=ingested,
+        client=fake_client,
+        model="llama3.2:latest",
+        use_web_search=True,
+        expert_models={"sufficiency_judge": "qwen2.5:1.5b", "web_researcher": "qwen2.5:3b"},
+    )
+    assert res.sufficiency is not None
+    assert res.sufficiency.efficiency_score == 88
+    assert res.sufficiency.sufficiency_score == 85
+    assert len(res.web_sources) == 1
+    assert "web_researcher" in res.selected_experts
+
 
 
 

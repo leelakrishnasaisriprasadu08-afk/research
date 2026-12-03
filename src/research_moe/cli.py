@@ -266,6 +266,7 @@ def analyze(
         None, "--experts", "-e", help="Comma-separated expert IDs to force."
     ),
     model: Optional[str] = typer.Option(None, "--model", "-m", help="Ollama model name."),
+    web: bool = typer.Option(False, "--web", help="Enable zero-API web search + sufficiency check."),
     chart: bool = typer.Option(False, "--chart", help="Auto-generate charts if input is tabular."),
     character: bool = typer.Option(False, "--character", help="Also generate a grounded character/persona."),
     image: bool = typer.Option(False, "--image", help="Also generate an offline illustration via diffusers."),
@@ -310,6 +311,7 @@ def analyze(
             client=client,
             model=active_model,
             explicit_experts=explicit,
+            use_web_search=web,
             on_step=lambda msg: status_spinner.update(f"[bold cyan]{msg}[/bold cyan]"),
         )
 

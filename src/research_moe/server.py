@@ -41,6 +41,8 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     model: str = ""
     mode: str = "auto"
+    use_web_search: bool = False
+    sufficiency_model: str = ""
 
 
 def create_app(
@@ -98,6 +100,8 @@ def create_app(
             client=client,
             model=selected_model,
             mode=req.mode or cfg.model_mode,
+            use_web_search=req.use_web_search,
+            sufficiency_model=req.sufficiency_model.strip() or None,
         )
         return {
             "reply": result.reply,
@@ -105,6 +109,13 @@ def create_app(
             "accuracy_label": result.accuracy_label,
             "model": result.model,
             "mode": result.mode,
+            "web_sources": [
+                {"title": s.title, "url": s.url, "snippet": s.snippet}
+                for s in result.web_sources
+            ],
+            "search_efficiency": result.sufficiency.efficiency_score if result.sufficiency else None,
+            "data_sufficiency": result.sufficiency.sufficiency_score if result.sufficiency else None,
+            "sufficiency_assessment": result.sufficiency.assessment if result.sufficiency else None,
         }
 
     @app.get("/api/status")
@@ -140,6 +151,8 @@ def create_app(
         model: str = Form(""),
         mode: str = Form("auto"),
         experts: str = Form(""),
+        expert_models: str = Form(""),
+        use_web_search: bool = Form(False),
         generate_chart: bool = Form(True),
         generate_char: bool = Form(False),
         file: Optional[UploadFile] = File(None),
@@ -161,6 +174,15 @@ def create_app(
             cfg.model if cfg.model in ollama.models else (ollama.models[0] if ollama.models else cfg.model)
         )
         explicit = [x.strip() for x in experts.split(",") if x.strip()] or None
+        parsed_expert_models: dict[str, str] | None = None
+        if expert_models.strip():
+            import json
+            try:
+                raw_map = json.loads(expert_models)
+                if isinstance(raw_map, dict):
+                    parsed_expert_models = {str(k): str(v) for k, v in raw_map.items() if v}
+            except json.JSONDecodeError:
+                pass
 
         result = run_moe(
             query=query,
@@ -169,6 +191,8 @@ def create_app(
             model=selected_model,
             explicit_experts=explicit,
             mode=mode,
+            use_web_search=use_web_search,
+            expert_models=parsed_expert_models,
         )
 
         char_payload = None
@@ -188,6 +212,12 @@ def create_app(
             "synthesis": result.synthesis,
             "charts": chart_urls,
             "character": char_payload,
+            "web_sources": [
+                {"title": s.title, "url": s.url, "snippet": s.snippet}
+                for s in result.web_sources
+            ],
+            "search_efficiency": result.sufficiency.efficiency_score if result.sufficiency else None,
+            "data_sufficiency": result.sufficiency.sufficiency_score if result.sufficiency else None,
         }
 
     @app.post("/api/chart")
